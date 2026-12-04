@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="通过教学模拟观察学习率和训练轮数如何影响 loss 曲线的收敛、震荡与发散。">
+  <title>学习率与 loss 曲线</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --background: #ececec;
+      --surface: #ffffff;
+      --text: #202020;
+      --muted: #666666;
+      --line: #d2d2d2;
+      --green: #b5121b;
+      --green-light: #f2dddd;
+      --orange: #9f1118;
+      --orange-light: #f4e5e5;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--text);
+      font-family: Arial, "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      line-height: 1.6;
+    }
+
+    button,
+    input {
+      font: inherit;
+    }
+
+    .page {
+      width: min(920px, calc(100% - 32px));
+      margin: 28px auto 42px;
+      padding: 38px 40px 44px;
+      border: 1px solid #cfcfcf;
+      border-top: 6px solid #171717;
+      background: var(--surface);
+    }
+
+    header {
+      max-width: 760px;
+    }
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--green);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(38px, 7vw, 58px);
+      font-weight: 700;
+      line-height: 1.14;
+      letter-spacing: -0.02em;
+    }
+
+    .intro {
+      margin: 16px 0 0;
+      color: var(--muted);
+      font-size: 16px;
+    }
+
+    .notice {
+      margin-top: 22px;
+      padding: 13px 16px;
+      border-left: 4px solid var(--orange);
+      border-top: 1px solid #dedede;
+      border-right: 1px solid #dedede;
+      border-bottom: 1px solid #dedede;
+      background: var(--orange-light);
+      color: #333333;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .instructions {
+      margin-top: 16px;
+      padding: 16px 18px;
+      border: 1px solid var(--line);
+      background: #f6f6f6;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .instructions strong {
+      display: block;
+      margin-bottom: 5px;
+      color: var(--text);
+    }
+
+    .instructions ol {
+      margin: 0;
+      padding-left: 20px;
+    }
+
+    .instructions li + li {
+      margin-top: 2px;
+    }
+
+    main {
+      margin-top: 30px;
+      padding-top: 26px;
+      border-top: 1px solid var(--line);
+      background: transparent;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 26px;
+      padding-bottom: 26px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .control {
+      min-width: 0;
+    }
+
+    .control-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+
+    .control-head label {
+      font-weight: 700;
+    }
+
+    .control-head output {
+      color: var(--green);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ruler-slider-wrap {
+      position: relative;
+      height: 46px;
+    }
+
+    input[type="range"] {
+      --range-progress: 0%;
+      display: block;
+      width: 100%;
+      height: 34px;
+      margin: 0;
+      appearance: none;
+      -webkit-appearance: none;
+      background-color: transparent;
+      background-image:
+        linear-gradient(
+          to right,
+          var(--green) 0 var(--range-progress),
+          var(--line) var(--range-progress) 100%
+        ),
+        repeating-linear-gradient(
+          to right,
+          rgba(90, 90, 90, 0.72) 0 1px,
+          transparent 1px var(--tick-step, 4.1667%)
+        );
+      background-repeat: no-repeat;
+      background-size: 100% 3px, 100% 10px;
+      background-position: left 7px, left 13px;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 34px;
+      background: transparent;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      width: 16px;
+      height: 16px;
+      margin-top: 8px;
+      border: 3px solid var(--surface);
+      border-radius: 1px;
+      background: var(--green);
+      box-shadow: 0 0 0 1px var(--green);
+      -webkit-appearance: none;
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: 34px;
+      background: transparent;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border: 3px solid var(--surface);
+      border-radius: 1px;
+      background: var(--green);
+      box-shadow: 0 0 0 1px var(--green);
+    }
+
+    input[type="range"]:focus-visible {
+      outline: 2px solid rgba(181, 18, 27, 0.35);
+      outline-offset: 3px;
+    }
+
+    .epochs-slider {
+      --tick-step: 5.2631579%;
+    }
+
+    .major-tick {
+      position: absolute;
+      top: 8px;
+      z-index: 1;
+      color: var(--orange);
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1;
+      text-align: center;
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    .major-tick::before {
+      content: "";
+      display: block;
+      width: 2px;
+      height: 21px;
+      margin: 0 auto 2px;
+      background: var(--orange);
+    }
+
+    .range-labels {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .chart-section {
+      padding-top: 24px;
+    }
+
+    .chart-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 8px;
+    }
+
+    .chart-title-group {
+      display: grid;
+      gap: 2px;
+    }
+
+    .chart-summary {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 5px 18px;
+      color: var(--text);
+      font-size: 15px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chart-summary .diverging {
+      color: var(--orange);
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .scale-label {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .chart-wrap {
+      width: 100%;
+      overflow: hidden;
+    }
+
+    #loss-chart {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .chart-grid {
+      stroke: var(--line);
+      stroke-width: 1;
+    }
+
+    .chart-axis {
+      stroke: #8a8a8a;
+      stroke-width: 1;
+    }
+
+    .chart-label {
+      fill: var(--muted);
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+      font-size: 12px;
+    }
+
+    .loss-area {
+      fill: rgba(181, 18, 27, 0.07);
+    }
+
+    .loss-line {
+      fill: none;
+      stroke: var(--green);
+      stroke-width: 3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .loss-point {
+      fill: var(--surface);
+      stroke: var(--green);
+      stroke-width: 2;
+    }
+
+    .loss-point.end {
+      fill: var(--green);
+    }
+
+    .explain {
+      margin: 18px 0 0;
+      color: var(--text);
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.65;
+    }
+
+    .explain.diverging {
+      color: var(--orange);
+    }
+
+    .formula {
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+      color: #333333;
+      font-family: "Cascadia Mono", Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.8;
+      overflow-wrap: anywhere;
+    }
+
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 18px;
+    }
+
+    button {
+      padding: 8px 14px;
+      border: 1px solid var(--line);
+      border-radius: 1px;
+      background: #f7f7f7;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    footer {
+      margin-top: 20px;
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    @media (max-width: 660px) {
+      .page {
+        width: min(100% - 20px, 920px);
+        margin-top: 10px;
+        padding: 24px 18px 32px;
+      }
+
+      main {
+        margin-top: 24px;
+        padding-top: 22px;
+      }
+
+      .controls {
+        grid-template-columns: 1fr;
+        gap: 20px;
+      }
+
+      .chart-head {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .chart-summary {
+        justify-content: flex-start;
+        font-size: 14px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        scroll-behavior: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <p class="eyebrow">大模型技术导论 · 结课作业</p>
+      <h1>学习率与 loss 曲线</h1>
+      <p class="intro">调节学习率和训练轮数，观察二次损失函数在梯度下降中的收敛、震荡与发散。</p>
+      <p class="notice">教学模拟：本页使用的是简化数学公式，不是真实神经网络训练。</p>
+      <div class="instructions">
+        <strong>操作说明</strong>
+        <ol>
+          <li>学习率 η：控制每一步参数更新的幅度。</li>
+          <li>训练轮数 N：控制曲线中展示的训练轮数。</li>
+          <li>让学习率分别小于 1、介于 1 和 2、大于等于 2，观察三种结果。</li>
+        </ol>
+      </div>
+    </header>
+
+    <main>
+      <section class="controls" aria-label="模拟参数">
+        <div class="control">
+          <div class="control-head">
+            <label for="learning-rate">学习率 η</label>
+            <output id="learning-rate-value" for="learning-rate">1.62</output>
+          </div>
+          <div class="ruler-slider-wrap">
+            <span class="major-tick" style="left: 41.42%;" aria-hidden="true">1</span>
+            <span class="major-tick" style="left: 83.26%;" aria-hidden="true">2</span>
+            <input id="learning-rate" class="ruler-slider" type="range" min="0.01" max="2.4" step="0.01" value="1.62">
+          </div>
+          <div class="range-labels" aria-hidden="true">
+            <span>0.01</span>
+            <span>2.40</span>
+          </div>
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="epochs">训练轮数 N</label>
+            <output id="epochs-value" for="epochs">24</output>
+          </div>
+          <div class="ruler-slider-wrap">
+            <input id="epochs" class="ruler-slider epochs-slider" type="range" min="6" max="25" step="1" value="24">
+          </div>
+          <div class="range-labels" aria-hidden="true">
+            <span>6</span>
+            <span>25</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="chart-section">
+        <div class="chart-head">
+          <div class="chart-title-group">
+            <h2>Loss 曲线</h2>
+            <span class="scale-label">纵轴：损失值 · 含 mini-batch 波动</span>
+          </div>
+          <div class="chart-summary" aria-live="polite">
+            <span>最终 loss = <strong id="final-loss">—</strong></span>
+            <span>状态：<strong id="trend-value">稳定收敛</strong></span>
+          </div>
+        </div>
+
+        <div class="chart-wrap">
+          <svg
+            id="loss-chart"
+            viewBox="0 0 760 340"
+            role="img"
+            aria-labelledby="chart-title chart-desc"
+          >
+            <title id="chart-title">学习率对 loss 曲线影响的模拟图</title>
+            <desc id="chart-desc">横轴为训练轮数，纵轴为损失值，曲线包含模拟的小批量波动。</desc>
+          </svg>
+        </div>
+
+        <p class="explain" id="explanation" aria-live="polite"></p>
+
+        <div class="formula" aria-label="模拟公式">
+          θ<sub>t+1</sub> = θ<sub>t</sub> − η(θ<sub>t</sub> − θ*)<br>
+          L<sub>t</sub> = 0.5(θ<sub>t</sub> − θ*)² + 0.05
+        </div>
+      </section>
+
+      <div class="actions">
+        <button id="reset" type="button">恢复默认参数</button>
+      </div>
+    </main>
+
+    <footer>《大模型技术导论》结课作业 · 单文件离线网页</footer>
+  </div>
+
+  <script>
+    "use strict";
+
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const chart = document.getElementById("loss-chart");
+    const learningRateInput = document.getElementById("learning-rate");
+    const epochsInput = document.getElementById("epochs");
+    const learningRateValue = document.getElementById("learning-rate-value");
+    const epochsValue = document.getElementById("epochs-value");
+    const finalLossValue = document.getElementById("final-loss");
+    const trendValue = document.getElementById("trend-value");
+    const explanation = document.getElementById("explanation");
+    const resetButton = document.getElementById("reset");
+
+    const OPTIMUM = 1.2;
+    const INITIAL_PARAMETER = 0;
+
+    function createSvgElement(name, attributes, text) {
+      const element = document.createElementNS(SVG_NS, name);
+      Object.entries(attributes || {}).forEach(([key, value]) => {
+        element.setAttribute(key, value);
+      });
+      if (text !== undefined) {
+        element.textContent = text;
+      }
+      return element;
+    }
+
+    function formatLoss(value) {
+      if (!Number.isFinite(value)) {
+        return "发散";
+      }
+      if (value >= 10000) {
+        return value.toExponential(2);
+      }
+      if (value >= 100) {
+        return value.toFixed(1);
+      }
+      if (value >= 1) {
+        return value.toFixed(2);
+      }
+      return value.toFixed(3);
+    }
+
+    function formatTick(value) {
+      if (value >= 1000000) {
+        return `${(value / 1000000).toFixed(0)}M`;
+      }
+      if (value >= 1000) {
+        return `${(value / 1000).toFixed(0)}k`;
+      }
+      if (value >= 1) {
+        return value.toFixed(0);
+      }
+      return value.toFixed(value < 0.1 ? 2 : 1);
+    }
+
+    function createRandom(seed) {
+      let state = seed >>> 0;
+      return () => {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        return state / 4294967296;
+      };
+    }
+
+    function simulate(learningRate, epochs) {
+      const losses = [];
+      const random = createRandom(0x5eeda11);
+      let parameter = INITIAL_PARAMETER;
+
+      for (let step = 0; step <= epochs; step += 1) {
+        const difference = parameter - OPTIMUM;
+        const cleanLoss = 0.5 * difference * difference + 0.05;
+        const batchFactor = 1 + (random() - 0.5) * 0.55;
+        const observedLoss = Math.max(
+          0.001,
+          cleanLoss * batchFactor + (random() - 0.5) * 0.03
+        );
+        losses.push(observedLoss);
+        parameter -= learningRate * (difference + (random() - 0.5) * 0.6);
+      }
+
+      return losses;
+    }
+
+    function classify(learningRate) {
+      if (learningRate >= 2) {
+        return {
+          label: "发散",
+          className: "diverging",
+          text: "当前状态为发散：学习率 η ≥ 2，过大的更新步长会放大每次误差，使 loss 整体上升且波动越来越剧烈。"
+        };
+      }
+      if (learningRate > 1) {
+        return {
+          label: "震荡收敛",
+          className: "",
+          text: "当前状态为震荡收敛：1 < η < 2，参数反复越过最优点，loss 整体下降但会出现明显起伏。"
+        };
+      }
+      if (learningRate > 0.9) {
+        return {
+          label: "接近临界",
+          className: "",
+          text: "当前状态为接近临界：η 接近 1，参数几乎每次都跳到最优点另一侧，loss 会在低值附近持续摆动。"
+        };
+      }
+      return {
+        label: "稳定收敛",
+        className: "",
+        text: "当前状态为稳定收敛：η < 1，参数整体向最优点靠近，曲线下降过程中伴有较小的 mini-batch 波动。"
+      };
+    }
+
+    function getChartMetrics() {
+      const width = Math.max(260, Math.round(chart.parentElement.getBoundingClientRect().width));
+      const compact = width < 480;
+      return {
+        width,
+        height: compact ? 290 : 340,
+        left: compact ? 44 : 66,
+        right: compact ? 8 : 20,
+        top: 16,
+        bottom: compact ? 46 : 42
+      };
+    }
+
+    function drawChart(losses, epochs, learningRate) {
+      chart.innerHTML = "";
+      const metrics = getChartMetrics();
+      chart.setAttribute("viewBox", `0 0 ${metrics.width} ${metrics.height}`);
+
+      const plotWidth = metrics.width - metrics.left - metrics.right;
+      const plotHeight = metrics.height - metrics.top - metrics.bottom;
+      const maxLoss = Math.max(...losses);
+      let yMaximum = 1;
+
+      if (learningRate < 2) {
+        const exponent = Math.floor(Math.log10(Math.max(maxLoss, 0.01)));
+        const base = 10 ** exponent;
+        const normalized = (maxLoss * 1.05) / base;
+        const niceNormalized = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+        yMaximum = niceNormalized * base;
+      }
+
+      const x = (step) => metrics.left + (step / epochs) * plotWidth;
+      const y = (value) =>
+        metrics.top + ((yMaximum - value) / yMaximum) * plotHeight;
+
+      const definitions = createSvgElement("defs");
+      const clipPath = createSvgElement("clipPath", { id: "loss-plot-clip" });
+      clipPath.appendChild(
+        createSvgElement("rect", {
+          x: metrics.left,
+          y: metrics.top,
+          width: plotWidth,
+          height: plotHeight
+        })
+      );
+      definitions.appendChild(clipPath);
+      chart.appendChild(definitions);
+
+      const yTickCount = metrics.width < 480 ? 4 : 6;
+      for (let index = 0; index < yTickCount; index += 1) {
+        const ratio = yTickCount === 1 ? 0 : index / (yTickCount - 1);
+        const tickValue = yMaximum * (1 - ratio);
+        const tickY = metrics.top + ratio * plotHeight;
+
+        chart.appendChild(
+          createSvgElement("line", {
+            x1: metrics.left,
+            y1: tickY,
+            x2: metrics.width - metrics.right,
+            y2: tickY,
+            class: "chart-grid"
+          })
+        );
+
+        chart.appendChild(
+          createSvgElement(
+            "text",
+            {
+              x: metrics.left - 8,
+              y: tickY + 4,
+              "text-anchor": "end",
+              class: "chart-label"
+            },
+            formatTick(tickValue)
+          )
+        );
+      }
+
+      const desiredSegments = metrics.width < 480 ? 4 : 6;
+      const tickStep = Math.max(1, Math.ceil(epochs / desiredSegments));
+      const xTicks = [];
+      for (let step = 0; step <= epochs; step += tickStep) {
+        xTicks.push(step);
+      }
+      if (xTicks[xTicks.length - 1] !== epochs) {
+        if (epochs - xTicks[xTicks.length - 1] < tickStep * 0.55) {
+          xTicks[xTicks.length - 1] = epochs;
+        } else {
+          xTicks.push(epochs);
+        }
+      }
+
+      xTicks.forEach((step) => {
+        const tickX = x(step);
+        chart.appendChild(
+          createSvgElement("line", {
+            x1: tickX,
+            y1: metrics.top,
+            x2: tickX,
+            y2: metrics.height - metrics.bottom,
+            class: "chart-grid"
+          })
+        );
+        chart.appendChild(
+          createSvgElement(
+            "text",
+            {
+              x: tickX,
+              y: metrics.height - metrics.bottom + 22,
+              "text-anchor": "middle",
+              class: "chart-label"
+            },
+            String(step)
+          )
+        );
+      });
+
+      chart.appendChild(
+        createSvgElement("line", {
+          x1: metrics.left,
+          y1: metrics.top,
+          x2: metrics.left,
+          y2: metrics.height - metrics.bottom,
+          class: "chart-axis"
+        })
+      );
+      chart.appendChild(
+        createSvgElement("line", {
+          x1: metrics.left,
+          y1: metrics.height - metrics.bottom,
+          x2: metrics.width - metrics.right,
+          y2: metrics.height - metrics.bottom,
+          class: "chart-axis"
+        })
+      );
+
+      chart.appendChild(
+        createSvgElement(
+          "text",
+          {
+            x: metrics.left + plotWidth / 2,
+            y: metrics.height - 4,
+            "text-anchor": "middle",
+            class: "chart-label"
+          },
+          "训练轮数"
+        )
+      );
+
+      const points = losses.map((value, step) => `${x(step)},${y(value)}`).join(" ");
+      const areaPoints = [
+        `${x(0)},${metrics.height - metrics.bottom}`,
+        points,
+        `${x(epochs)},${metrics.height - metrics.bottom}`
+      ].join(" ");
+
+      chart.appendChild(
+        createSvgElement("polygon", {
+          points: areaPoints,
+          class: "loss-area",
+          "clip-path": "url(#loss-plot-clip)"
+        })
+      );
+
+      chart.appendChild(
+        createSvgElement("polyline", {
+          points,
+          class: "loss-line",
+          "clip-path": "url(#loss-plot-clip)"
+        })
+      );
+
+      losses.forEach((value, step) => {
+        const point = createSvgElement("circle", {
+          cx: x(step),
+          cy: y(value),
+          r: step === epochs ? 5 : 3,
+          class: `loss-point${step === epochs ? " end" : ""}`,
+          "clip-path": "url(#loss-plot-clip)"
+        });
+        const title = createSvgElement(
+          "title",
+          {},
+          `第 ${step} 轮，loss = ${formatLoss(value)}`
+        );
+        point.appendChild(title);
+        chart.appendChild(point);
+      });
+    }
+
+    function updateRangeProgress(input) {
+      const minimum = Number(input.min);
+      const maximum = Number(input.max);
+      const value = Number(input.value);
+      const percentage = ((value - minimum) / (maximum - minimum)) * 100;
+      input.style.setProperty("--range-progress", `${percentage}%`);
+    }
+
+    function render() {
+      const learningRate = Number(learningRateInput.value);
+      const epochs = Number(epochsInput.value);
+      const losses = simulate(learningRate, epochs);
+      const trend = classify(learningRate);
+
+      updateRangeProgress(learningRateInput);
+      updateRangeProgress(epochsInput);
+      learningRateValue.textContent = learningRate.toFixed(2);
+      epochsValue.textContent = String(epochs);
+      finalLossValue.textContent = formatLoss(losses[losses.length - 1]);
+      trendValue.textContent = trend.label;
+      trendValue.className = trend.className;
+      explanation.textContent = trend.text;
+      explanation.className = `explain${trend.className ? ` ${trend.className}` : ""}`;
+
+      drawChart(losses, epochs, learningRate);
+    }
+
+    learningRateInput.addEventListener("input", render);
+    epochsInput.addEventListener("input", render);
+    window.addEventListener("resize", () => {
+      window.requestAnimationFrame(render);
+    });
+    resetButton.addEventListener("click", () => {
+      learningRateInput.value = 1.62;
+      epochsInput.value = 24;
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
